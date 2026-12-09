@@ -606,6 +606,24 @@ const SIM_MODELS = {
     facts:"40 层 · hidden 2048 · MoE 256→8 · 混合层型：3 层 GDN 线性注意力 + 1 层全注意力循环（仅 10 层存 KV）· lightning indexer · 上下文 1M · MTP×1 · 多模态（mrope）",
     kvNote:"线性注意力层用常数状态、不存 KV → 只有 1/4 层占块 → 教学近似 ≈0.25× 传统占用",
     kvFactor:0.25, kvBytes:20000
+  },
+  k3: {
+    label:"Kimi-K3", arch:"KimiLinearForCausalLM",
+    facts:"93 层 · hidden 7168 · 96 头 · 线性注意力 + MLA（kv_lora 512）混合 · MoE 896 个专家（超大专家池）· 上下文 1M · 原生 MXFP4 量化（注意力/共享专家/lm_head 不量化）",
+    kvNote:"线性混合层型：仅部分层存 KV（kv_lora 512 压缩）→ 教学近似 ≈0.33× 传统占用",
+    kvFactor:0.33, kvBytes:26000
+  },
+  glm53: {
+    label:"GLM-5.3-Flash", arch:"Glm5NextForConditionalGeneration",
+    facts:"45 层 · hidden 4096 · 64 头 · 混合层型：3 层线性注意力 + 1 层 DeepSeek 稀疏注意力（DSA）循环 · hyper-connection 残差 · MoE 288→8 · FP8 e4m3 · MTP×1 · 上下文 1M",
+    kvNote:"线性层不存 KV + DSA 层稀疏存块 → 教学近似 ≈0.25× 传统占用",
+    kvFactor:0.25, kvBytes:13000
+  },
+  gemma4: {
+    label:"Gemma-4-E4B", arch:"Gemma4ForConditionalGeneration",
+    facts:"42 层稠密 · hidden 2560 · 8 头（KV 2 头）· head_dim 256 · 混合层型：5 层滑动窗口(512) + 1 层全注意力 · 词表 262144 · MatFormer 弹性（E4B≈4B 有效参数）· 上下文 128K",
+    kvNote:"滑动窗口层 KV 有 512 上限 → 教学近似 ≈0.33× 传统占用",
+    kvFactor:0.33, kvBytes:14000
   }
 };
 const SIM = {
@@ -640,6 +658,44 @@ const SIM_FWD_QWEN4 = [
   "    x = x + MoE(h)                # 256 专家 top-8",
   "logits = lm_head(x[-1])           # MTP 头预测下一 token"
 ];
+const SIM_FWD_K3 = [
+  "x = embed_tokens[input_ids]",
+  "for layer in layers:              # 93 层！线性/全注意力混合",
+  "    if layer.linear:              # 线性注意力分支",
+  "        x = x + KimiLinear(x)     # MLA式压缩 kv_lora 512 + 常数状态",
+  "    else:",
+  "        ckv = kv_compress(h)      # 只缓存压缩向量",
+  "        attn = MLA(h, ckv)",
+  "        x = x + o_proj(attn)",
+  "    scores = router(h)            # 896 个专家打分!",
+  "    topk = noaux_tc(scores)",
+  "    x = x + Σ w·expert_mxfp4(h)   # MXFP4 原生量化专家",
+  "logits = lm_head(x[-1])"
+];
+const SIM_FWD_GLM53 = [
+  "x = embed_tokens[input_ids]",
+  "for layer in layers:              # 45 层：3 线性 + 1 DSA 循环",
+  "    if layer.linear:",
+  "        x = x + GLM_Linear(x)     # GDN 类线性注意力（不存 KV）",
+  "    else:                         # deepseek_sparse_attention",
+  "        ckv = kv_a_proj(h)        # kv_lora 512",
+  "        idx = indexer(h)          # DSA 稀疏索引",
+  "        attn = sparse_attn(q, cache[idx])",
+  "        x = x + kv_b_proj(attn)",
+  "    x = x + hyper_conn(MoE(h))    # hyper-connection + 288 专家 top-8",
+  "logits = lm_head(x[-1])           # MTP 头 ×1"
+];
+const SIM_FWD_GEMMA4 = [
+  "x = embed_tokens[input_ids]",
+  "for layer in layers:              # 5×滑窗 + 1×全注意力 循环",
+  "    if layer.type == \"sliding\":   # 窗口 512",
+  "        attn = sliding_attn(q,k,v, window=512)  # KV 有上限!",
+  "    else:",
+  "        attn = full_attn(q,k,v)   # 完整历史 KV",
+  "    x = x + attn_out              # 残差",
+  "    x = x + FFN(x)                # 稠密 10240（无 MoE）",
+  "logits = lm_head(x[-1])           # 词表 262144"
+];
 const SIM_SCHED = [
   "def schedule(self):                     # 每步引擎心跳",
   "    running = self._schedule_running()  # ① 先续 decode",
@@ -654,11 +710,12 @@ const SIM_SAMPLE = [
   "next_id = 随机抽样（或 argmax）    # ← 新 token 诞生"
 ];
 function simDefaultReqs(){
+  // unique = 共享前缀块之外各自的 token 数；promptLen 在 simReset 里按模型 span 归一化
   return [
-    {name:"A", promptLen:48, outLen:32, arrive:0},
-    {name:"B", promptLen:64, outLen:48, arrive:1},
-    {name:"C", promptLen:80, outLen:40, arrive:3},
-    {name:"D", promptLen:32, outLen:24, arrive:6},
+    {name:"A", unique:32, outLen:32, arrive:0},
+    {name:"B", unique:48, outLen:48, arrive:1},
+    {name:"C", unique:64, outLen:40, arrive:3},
+    {name:"D", unique:16, outLen:24, arrive:6},
   ];
 }
 function simReset(){
@@ -667,8 +724,10 @@ function simReset(){
   for(let i=0;i<c.gpuBlocks;i++) SIM.blocks.push({id:i, owner:null});
   SIM.prefixBlock = null;
   SIM.reqs = simDefaultReqs().map(r=>Object.assign({}, r, {
+    promptLen: c.span + r.unique,
     gen:0, blocks:[], state:"wait", ttft:null, preempted:0
   }));
+  SIM.cfg.span = Math.round(16 / SIM_MODELS[SIM.cfg.model].kvFactor);
   SIM.step = 0; SIM.running = []; SIM.waiting = SIM.reqs.slice(); SIM.done = []; SIM.log = [];
   simLog("就绪：块池 "+c.gpuBlocks+" 块（每块 16 token）· 调整参数后点 ▶ 开始", "ev-step");
   simRender();
@@ -699,7 +758,7 @@ function simPhaseSchedule(){
     const toks = 1 + (c.spec ? 1 : 0);
     if(budget < toks) continue;
     for(let t=0; t<toks; t++){
-      if(r.gen % c.blockTokens === 0 && r.gen > 0 && r.gen < r.promptLen + r.outLen){
+      if(r.gen % c.span === 0 && r.gen > 0 && r.gen < r.promptLen + r.outLen){
         const bid = allocBlock(r, false);
         if(bid < 0){
           const victim = SIM.running.filter(x=>x!==r).pop();
@@ -729,7 +788,7 @@ function simPhaseSchedule(){
     if(r.arrive > SIM.step) continue;
     let computed = 0;
     if(c.prefix && SIM.prefixBlock !== null){
-      computed = c.blockTokens;
+      computed = c.span;
       if(r.blocks.indexOf(SIM.prefixBlock) === -1) r.blocks.push(SIM.prefixBlock);
       simLog("步"+SIM.step+"："+r.name+" 前缀缓存命中 → 复用块 #"+SIM.prefixBlock+"，免算 16 token", "ev-alloc");
     }
@@ -737,7 +796,7 @@ function simPhaseSchedule(){
     if(remain <= 0) continue;
     const chunk = c.chunked ? Math.min(remain, budget) : (remain <= budget ? remain : 0);
     if(chunk <= 0){ simLog("步"+SIM.step+"："+r.name+" 单步预算不足，继续排队（剩余预算 "+budget+"）"); continue; }
-    const needBlocks = Math.ceil((computed + chunk) / c.blockTokens) - r.blocks.length;
+    const needBlocks = Math.ceil((computed + chunk) / c.span) - r.blocks.length;
     let ok = true;
     for(let i=0;i<needBlocks;i++){
       const bid = allocBlock(r, false);
@@ -757,11 +816,11 @@ function simPhaseSchedule(){
       r.blocks.push(bid);
     }
     if(!ok) continue;
-    if(c.prefix && SIM.prefixBlock === null){
+    if(c.prefix && SIM.prefixBlock === null && r.gen >= c.span){
       SIM.prefixBlock = r.blocks[0];
       SIM.blocks[SIM.prefixBlock].owner = "prefix";
       SIM.blocks[SIM.prefixBlock].shared = true;
-      simLog("步"+SIM.step+"：系统前缀块 #"+SIM.prefixBlock+" 建档（后续请求可复用）", "ev-alloc");
+      simLog("步"+SIM.step+"：系统前缀块 #"+SIM.prefixBlock+" 建档（块已满，后续请求可复用）", "ev-alloc");
     }
     budget -= chunk;
     r.gen = computed + chunk;   // prefill 完成 → 产出首 token
@@ -773,10 +832,23 @@ function simPhaseSchedule(){
   }
 }
 function simPhaseForward(){
+  const c = SIM.cfg;
   const names = SIM.running.map(r=>r.name).join(" ") || "（空）";
   simLog("步"+SIM.step+"：GPU 前向 → 批内 ["+names+"] · "+SIM_MODELS[SIM.cfg.model].label+" 内核", "ev-step");
 }
 function simPhaseUpdate(){
+  const pc = SIM.cfg;
+  if(pc.prefix && SIM.prefixBlock === null){
+    for(const r of SIM.running){
+      if(r.gen >= pc.span && r.blocks.length > 0){
+        SIM.prefixBlock = r.blocks[0];
+        SIM.blocks[SIM.prefixBlock].owner = "prefix";
+        SIM.blocks[SIM.prefixBlock].shared = true;
+        simLog("步"+SIM.step+"："+r.name+" 的首块已满 → 前缀块 #"+SIM.prefixBlock+" 建档（后续请求可复用）", "ev-alloc");
+        break;
+      }
+    }
+  }
   for(const r of SIM.running.slice()){
     if(r.gen >= r.promptLen + r.outLen){
       const freed = freeReqBlocks(r);
@@ -850,7 +922,7 @@ function simRender(){
   if(!gpuHtml) gpuHtml = '<div class="gpuseg" style="flex:1;color:var(--muted)">（本步空转 / 全部完成）</div>';
   // 代码面板
   const codeTab = window._simCodeTab || "sched";
-  const codeMap = {sched:SIM_SCHED, fwd_dsv41:SIM_FWD_DSV41, fwd_qwen4:SIM_FWD_QWEN4, sample:SIM_SAMPLE};
+  const codeMap = {sched:SIM_SCHED, fwd_dsv41:SIM_FWD_DSV41, fwd_qwen4:SIM_FWD_QWEN4, fwd_k3:SIM_FWD_K3, fwd_glm53:SIM_FWD_GLM53, fwd_gemma4:SIM_FWD_GEMMA4, sample:SIM_SAMPLE};
   const lines = codeMap[codeTab];
   const curLine = window._simCurLine !== undefined ? window._simCurLine : -1;
   let codeHtml = "";
@@ -872,21 +944,21 @@ function simRender(){
     + '<div style="margin-bottom:6px;">▶ running: '+runHtml+'</div>'
     + '<div style="margin-bottom:6px;">⏳ waiting: '+waitHtml+'</div>'
     + '<div>✓ done: '+doneHtml+'</div></div></div>'
-    + '<div class="simgroup"><div class="simgroup-h">KV 块池（'+c.gpuBlocks+' 块 × 16 token · 斜纹=共享前缀）</div><div class="simgroup-b"><div class="pool">'+poolHtml+'</div></div></div>'
+    + '<div class="simgroup"><div class="simgroup-h">KV 块池（'+c.gpuBlocks+' 块 × '+c.span+' token/块 · 斜纹=共享前缀 · '+MI.label+'）</div><div class="simgroup-b"><div class="pool">'+poolHtml+'</div></div></div>'
     + '<div class="simgroup"><div class="simgroup-h">每请求页表 block table（逻辑块 → 物理块）</div><div class="simgroup-b"><div class="btables">'+btHtml+'</div></div></div>'
     + '<div class="simgroup"><div class="simgroup-h">本步 GPU 批次构成（Continuous Batching）</div><div class="simgroup-b"><div class="gpubar">'+gpuHtml+'</div>'
     + '<div class="simhint">decode 请求每步 1 token 几乎不增加耗时；剩余预算给 prefill（chunked 切块）。'+(c.spec?"推测解码已开启：decode 每步额外采纳 1 个草稿 token。":"")+'</div></div></div>'
     + '<div class="simgroup"><div class="simgroup-h">📐 实时数学（当前步代入真实数字）</div><div class="simgroup-b">'
     + (()=>{
         const used = SIM.blocks.filter(b=>b.owner).length;
-        const kvMB = (used * c.blockTokens * MI.kvBytes / 1e6).toFixed(1);
+        const kvMB = (used * c.span * MI.kvBytes / 1e6).toFixed(1);
         let ws = 0, wn = 0;
-        SIM.running.forEach(r=>{ ws += c.blockTokens - (r.gen % c.blockTokens || c.blockTokens); wn++; });
-        const wp = wn ? (ws/(wn*c.blockTokens)*100).toFixed(1) : "0.0";
+        SIM.running.forEach(r=>{ ws += c.span - (r.gen % c.span || c.span); wn++; });
+        const wp = wn ? (ws/(wn*c.span)*100).toFixed(1) : "0.0";
         const dl = SIM.done.filter(r=>r.doneStep && r.ttft);
         const tp = dl.length ? (dl.reduce((acc,r)=>acc+(r.doneStep-r.ttft)/r.outLen,0)/dl.length).toFixed(1) : "—";
         return '<div class="mathline">预算分配：'+c.batched+' − decode×'+decodeCnt+' = <b>'+(c.batched-decodeCnt)+'</b> token 留给 prefill</div>'
-          + '<div class="mathline">KV 实时：'+used+' 块 × '+c.blockTokens+' tok × '+MI.kvBytes+' B/tok ≈ <b>'+kvMB+' MB</b>（'+MI.label+' 教学近似 '+MI.kvFactor+'×）</div>'
+          + '<div class="mathline">KV 实时：'+used+' 块 × '+c.span+' tok × '+MI.kvBytes+' B/tok ≈ <b>'+kvMB+' MB</b>（'+MI.label+' 教学近似 '+MI.kvFactor+'×）</div>'
           + '<div class="mathline">末块浪费率：'+wp+'%（理论 (B−1)/(2L)，B=16 → 长序列 ≈0.4%）</div>'
           + '<div class="mathline">平均 TPOT：'+tp+' 步/token（已完成请求 (完成步−TTFT)/输出长）</div>';
       })()
@@ -916,7 +988,7 @@ function renderSim(){
   document.getElementById("simBox").innerHTML =
     '<div class="simcard">'
     + '<div class="siminputs">'
-    + '<label>模型架构<select id="simModel"><option value="dsv41"'+(c.model==="dsv41"?" selected":"")+'>DeepSeek-V4.1-Flash（2026-11）</option><option value="qwen4"'+(c.model==="qwen4"?" selected":"")+'>Qwen4-35B-A3B（2026-12）</option></select></label>'
+    + '<label>模型架构<select id="simModel"><option value="dsv41"'+(c.model==="dsv41"?" selected":"")+'>DeepSeek-V4.1-Flash（2026-11）</option><option value="qwen4"'+(c.model==="qwen4"?" selected":"")+'>Qwen4-35B-A3B（2026-12）</option><option value="k3"'+(c.model==="k3"?" selected":"")+'>Kimi-K3（2026-12）</option><option value="glm53"'+(c.model==="glm53"?" selected":"")+'>GLM-5.3-Flash（2026-10）</option><option value="gemma4"'+(c.model==="gemma4"?" selected":"")+'>Gemma-4-E4B（2026-11）</option></select></label>'
     + '<label>最大并发 --max-num-seqs<select id="simSeqs">'+[1,2,3,4].map(v=>'<option'+(c.maxSeqs===v?" selected":"")+'>'+v+'</option>').join("")+'</select></label>'
     + '<label>单步预算 --max-num-batched-tokens<select id="simBatched">'+[12,24,48,96].map(v=>'<option'+(c.batched===v?" selected":"")+'>'+v+'</option>').join("")+'</select></label>'
     + '<label>KV 块池块数（显存）<select id="simBlocks">'+[12,18,24,32].map(v=>'<option'+(c.gpuBlocks===v?" selected":"")+'>'+v+'</option>').join("")+'</select></label>'
