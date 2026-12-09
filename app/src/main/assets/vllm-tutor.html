@@ -578,33 +578,51 @@ function nextQuizQ(){
 
 /* ================= 推理动态模拟器 ================= */
 const SIM_COLORS = {A:"#4f46e5", B:"#0891b2", C:"#059669", D:"#d97706"};
+const SIM_MODELS = {
+  dsv41: {
+    label:"DeepSeek-V4.1-Flash", arch:"DeepseekV41ForCausalLM",
+    facts:"40 层 · hidden 5120 · 64 头 · MLA（q_lora 1280 / o_lora 1024）· 专家 384→6+1 共享（sqrtsoftplus 路由）· 上下文 1M（YaRN×16）· 原生 FP8 [32,32] + 专家 FP4 · MTP×3 · engram 16M n-gram 记忆",
+    kvNote:"KV 压缩（每层压缩比 0/1/2）+ 跨层共享（仅 4 层真实产出 KV）→ 教学近似 ≈0.5× 传统占用",
+    kvFactor:0.5
+  },
+  qwen4: {
+    label:"Qwen4-35B-A3B", arch:"Qwen4MoeForConditionalGeneration",
+    facts:"40 层 · hidden 2048 · MoE 256→8 · 混合层型：3 层 GDN 线性注意力 + 1 层全注意力循环（仅 10 层存 KV）· lightning indexer · 上下文 1M · MTP×1 · 多模态（mrope）",
+    kvNote:"线性注意力层用常数状态、不存 KV → 只有 1/4 层占块 → 教学近似 ≈0.25× 传统占用",
+    kvFactor:0.25
+  }
+};
 const SIM = {
-  cfg:{model:"qwen", blockTokens:16, maxSeqs:3, batched:24, gpuBlocks:24, prefix:true, chunked:true, spec:false, speed:2},
+  cfg:{model:"dsv41", blockTokens:16, maxSeqs:3, batched:24, gpuBlocks:24, prefix:true, chunked:true, spec:false, speed:2},
   reqs:[], blocks:[], step:0, running:[], waiting:[], done:[], log:[], playing:false, timer:null, prefixBlock:null
 };
-const SIM_FWD_QWEN = [
-  "x = embed_tokens[input_ids]",
-  "for layer in layers:              # 28 层循环",
-  "    h = RMSNorm(x)",
-  "    q,k,v = QKV_proj(h)           # GQA 28Q:4KV",
-  "    q,k = RoPE(q,k,positions)",
-  "    attn = PagedAttn(q,k,v,block_table)",
-  "    x = x + o_proj(attn)          # 残差",
-  "    x = x + SwiGLU_FFN(x)         # 18944 宽",
-  "logits = lm_head(x[-1])           # → 采样"
+const SIM_FWD_DSV41 = [
+  "x = embed_tokens[input_ids]      # 多模态：图像 token 同样占位",
+  "for layer in layers:              # 40 层循环",
+  "    q = q_b_proj(q_a_ln(q_a_proj(h)))   # 64 头 · q_lora 1280",
+  "    ckv = kv_compress(h, ratio)   # KV 压缩：本层 ratio=0/1/2",
+  "    if layer in kv_source_layers: # 仅 4 层真实产出 KV",
+  "        cache.append(ckv)         # 其余层跨层复用（省显存）",
+  "    idx = indexer(h)              # 稀疏索引：top-512 块",
+  "    attn = MLA_sparse(q, cache[idx], k_pe)",
+  "    x = x + o_lora_proj(attn)     # 输出低秩 o_lora 1024",
+  "    scores = sqrtsoftplus(gate(h)+bias)  # 384 专家打分",
+  "    top6 = noaux_tc(scores)       # 无辅助损失路由 top-6",
+  "    x = x + Σ w·expert_fp4(h)×1.5 + shared(h)",
+  "logits = lm_head(x[-1])           # MTP×3 并行预测后 3 token"
 ];
-const SIM_FWD_DSV3 = [
-  "x = embed_tokens[input_ids]",
-  "for layer in layers:              # 61 层循环",
-  "    q = q_b_proj(q_a_ln(q_a_proj(h)))   # 128 头",
-  "    ckv = kv_a_proj_with_mqa(h)   # 压缩→c_KV512+rope64",
-  "    cache.append(ckv, k_pe)       # 只缓存潜在向量!",
-  "    attn = MLA_kernel(q, cache, block_table)",
-  "    x = x + o_proj(attn)",
-  "    scores = sigmoid(gate(h)+bias)      # 256 专家打分",
-  "    top8 = group_topk(scores, k=8)      # 8 组选 4 组",
-  "    x = x + Σ w_j·expert_j(h)×2.5 + shared(h)",
-  "logits = lm_head(x[-1])           # → 采样"
+const SIM_FWD_QWEN4 = [
+  "x = embed_tokens[input_ids]      # 多模态：mrope 图像 token",
+  "for layer in layers:              # 3 线性 + 1 全注意力 循环",
+  "    if layer.type == \"linear\":   # 30/40 层",
+  "        x = x + GatedDeltaNet(x)  # 常数大小状态，不存 KV!",
+  "    else:                         # full_attention 每 4 层 1 次",
+  "        q,k,v = qkv_proj(h)       # 16 头 · KV 仅 2 头",
+  "        idx = lightning_index(h)  # indexer 预算 2048",
+  "        attn = attention(q,k,v, idx)",
+  "        x = x + o_proj(attn)      # 仅这些层写 KV 块",
+  "    x = x + MoE(h)                # 256 专家 top-8",
+  "logits = lm_head(x[-1])           # MTP 头预测下一 token"
 ];
 const SIM_SCHED = [
   "def schedule(self):                     # 每步引擎心跳",
@@ -740,7 +758,7 @@ function simPhaseSchedule(){
 }
 function simPhaseForward(){
   const names = SIM.running.map(r=>r.name).join(" ") || "（空）";
-  simLog("步"+SIM.step+"：GPU 前向 → 批内 ["+names+"] · "+(SIM.cfg.model==="qwen" ? "Qwen 稠密/GQA 内核" : "DeepSeek MLA+MoE 内核（top-8/256 专家）"), "ev-step");
+  simLog("步"+SIM.step+"：GPU 前向 → 批内 ["+names+"] · "+SIM_MODELS[SIM.cfg.model].label+" 内核", "ev-step");
 }
 function simPhaseUpdate(){
   for(const r of SIM.running.slice()){
@@ -784,6 +802,7 @@ function simRender(){
   const el = document.getElementById("simPanels");
   if(!el) return;
   const c = SIM.cfg;
+  const MI = SIM_MODELS[c.model];
   // 队列
   const chip = r=>'<span class="qchip" style="background:'+SIM_COLORS[r.name]+'">'+r.name+(r.state==="run"?" ▶":" ⏳")+'</span>';
   const runHtml = SIM.running.map(chip).join("") || '<span style="font-size:12px;color:var(--muted)">（空）</span>';
@@ -814,7 +833,7 @@ function simRender(){
   if(!gpuHtml) gpuHtml = '<div class="gpuseg" style="flex:1;color:var(--muted)">（本步空转 / 全部完成）</div>';
   // 代码面板
   const codeTab = window._simCodeTab || "sched";
-  const codeMap = {sched:SIM_SCHED, fwd_qwen:SIM_FWD_QWEN, fwd_dsv3:SIM_FWD_DSV3, sample:SIM_SAMPLE};
+  const codeMap = {sched:SIM_SCHED, fwd_dsv41:SIM_FWD_DSV41, fwd_qwen4:SIM_FWD_QWEN4, sample:SIM_SAMPLE};
   const lines = codeMap[codeTab];
   const curLine = window._simCurLine !== undefined ? window._simCurLine : -1;
   let codeHtml = "";
@@ -829,7 +848,8 @@ function simRender(){
     + '<button class="sbtn ghost" id="simResetBtn">↺ 重置</button>'
     + '<button class="sbtn ghost" id="simStopBtn">⏹ 停止</button>'
     + '</div>'
-    + '<div class="simlabel">引擎状态 · 第 '+SIM.step+' 步（'+(c.model==="qwen"?"Qwen2.5-7B 稠密/GQA":"DeepSeek-V3 MLA+MoE")+'）</div>'
+    + '<div class="simlabel">引擎状态 · 第 '+SIM.step+' 步（'+MI.label+'）</div>'
+    + '<div class="simhint" style="margin:2px 0 8px;">'+MI.facts+'<br><b style="color:var(--brand)">KV 占用系数（教学近似）：'+MI.kvNote+'</b></div>'
     + '<div class="simgroups">'
     + '<div class="simgroup"><div class="simgroup-h">队列：running（批内） / waiting（排队） / done</div><div class="simgroup-b">'
     + '<div style="margin-bottom:6px;">▶ running: '+runHtml+'</div>'
@@ -844,11 +864,11 @@ function simRender(){
     + '<div class="simlabel">关键源码联动（当前执行行高亮）</div>'
     + '<div class="codetabs">'
     + '<button class="ctab'+(codeTab==="sched"?" on":"")+'" data-ctab="sched">调度 schedule()</button>'
-    + '<button class="ctab'+(codeTab===("fwd_"+c.model)?" on":"")+'" data-ctab="fwd_'+c.model+'">'+(c.model==="qwen"?"前向 Qwen(GQA)":"前向 DeepSeek(MLA+MoE)")+'</button>'
+    + '<button class="ctab'+(codeTab===("fwd_"+c.model)?" on":"")+'" data-ctab="fwd_'+c.model+'">前向 '+MI.label+'</button>'
     + '<button class="ctab'+(codeTab==="sample"?" on":"")+'" data-ctab="sample">采样 sampler</button>'
     + '</div>'
     + '<div class="codebox">'+codeHtml+'</div>'
-    + '<div class="simhint">切换模型参数会改变前向代码与块池消耗速率；播放时高亮行随阶段跳变，暂停后可逐行对照。</div>'
+    + '<div class="simhint">切换模型会切换前向源码与架构信息；KV 系数为教学近似（实际逐层不同）。播放时高亮行随阶段跳变，暂停后可逐行对照。</div>'
     + '</div>'
     + '<div class="simcard">'
     + '<div class="simlabel">事件日志（新→旧）</div><div class="simlog">'+logHtml+'</div></div>';
@@ -864,7 +884,7 @@ function renderSim(){
   document.getElementById("simBox").innerHTML =
     '<div class="simcard">'
     + '<div class="siminputs">'
-    + '<label>模型架构<select id="simModel"><option value="qwen"'+(c.model==="qwen"?" selected":"")+'>Qwen2.5-7B（稠密/GQA）</option><option value="dsv3"'+(c.model==="dsv3"?" selected":"")+'>DeepSeek-V3（MLA+MoE）</option></select></label>'
+    + '<label>模型架构<select id="simModel"><option value="dsv41"'+(c.model==="dsv41"?" selected":"")+'>DeepSeek-V4.1-Flash（2026-11）</option><option value="qwen4"'+(c.model==="qwen4"?" selected":"")+'>Qwen4-35B-A3B（2026-12）</option></select></label>'
     + '<label>最大并发 --max-num-seqs<select id="simSeqs">'+[1,2,3,4].map(v=>'<option'+(c.maxSeqs===v?" selected":"")+'>'+v+'</option>').join("")+'</select></label>'
     + '<label>单步预算 --max-num-batched-tokens<select id="simBatched">'+[12,24,48,96].map(v=>'<option'+(c.batched===v?" selected":"")+'>'+v+'</option>').join("")+'</select></label>'
     + '<label>KV 块池块数（显存）<select id="simBlocks">'+[12,18,24,32].map(v=>'<option'+(c.gpuBlocks===v?" selected":"")+'>'+v+'</option>').join("")+'</select></label>'
