@@ -1,0 +1,30 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.example.vllmtutor'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.example.vllmtutor'
+        minSdk 21          // Android 5.0+ / HarmonyOS 2.x-4.x 双框架机型均可安装
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+// 无任何第三方依赖：纯 WebView 壳
+dependencies {}
