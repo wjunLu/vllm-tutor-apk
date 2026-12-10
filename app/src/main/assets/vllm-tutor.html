@@ -49,7 +49,7 @@
 
   /* ---------- 单页滚动布局 ---------- */
   main{max-width:760px; margin:0 auto; padding:0 14px;}
-  .sec{padding-top:14px;}
+  .sec{padding-top:14px; scroll-margin-top:104px;}
   .sec-head{font-size:16px; font-weight:800; margin:14px 2px 12px; color:var(--text); display:flex; align-items:center; gap:8px;}
   .sec-sub{font-size:12px; color:var(--muted); margin:-8px 2px 12px;}
 
@@ -75,11 +75,13 @@
   .stage-bar h2{font-size:15.5px; margin:0; flex:1;}
   .stage-bar .smini{font-size:12px; color:var(--muted); background:var(--surface2); padding:3px 9px; border-radius:99px; flex:none;}
   .tocpanel{background:var(--surface); border:1px solid var(--border); border-radius:14px; margin:0 0 12px; overflow:hidden;}
+  .tocpage{max-width:760px;}
   .toc-h{padding:12px 14px; font-weight:700; font-size:14px; cursor:pointer; color:var(--brand); display:flex; align-items:center; gap:8px;}
-  .toc-b{border-top:1px dashed var(--border); padding:10px 14px; max-height:340px; overflow-y:auto;}
+  .toc-b{border-top:1px dashed var(--border); padding:10px 14px;}
   .toc-b.closed{display:none;}
   .toc-t{font-weight:700; font-size:14px; margin:8px 0 4px; cursor:pointer; color:var(--text);}
   .toc-stage{font-size:13px; font-weight:700; color:var(--brand); margin:10px 0 4px; cursor:pointer;}
+  .toc-mini{font-size:11px; color:var(--muted); font-weight:400; margin-left:6px;}
   .toc-card{font-size:13px; color:var(--muted); padding:3px 0 3px 14px; cursor:pointer;}
   .toc-card.ok{color:var(--ok);}
   .toc-card:hover, .toc-stage:hover{color:var(--brand);}
@@ -301,10 +303,16 @@
 </header>
 
 <main>
+  <!-- ═════════ 目录页 ═════════ -->
+  <section class="sec" id="sec-toc">
+    <div class="sec-head">📖 目录 · 全部内容导航</div>
+    <div class="sec-sub">点击任意条目直接跳转；已掌握的内容显示绿色</div>
+    <div id="tocBox"></div>
+  </section>
+
   <!-- ═════════ 学习内容（单页连续滚动） ═════════ -->
   <section class="sec" id="sec-learn">
     <div class="sec-head">🗺️ 学习路线 · 全文精读</div>
-    <div id="tocBox"></div>
     <div class="sec-sub">5 个阶段 · 全部卡片内联展开，上下滑动即可通读；点卡片标题可折叠</div>
     <div class="searchbar"><input id="searchInput" type="search" placeholder="搜索知识点，如：PagedAttention、量化…"></div>
     <div class="chips" id="stageChips"></div>
@@ -372,8 +380,9 @@
 </div>
 
 <nav class="tabbar">
-  <button class="tab on" data-sec="sec-learn"><span class="ticon">🗺️</span>学习</button>
-  <button class="tab" data-sec="sec-sim"><span class="ticon">🧪</span>模拟器</button>
+  <button class="tab on" data-sec="sec-toc"><span class="ticon">📖</span>目录</button>
+  <button class="tab" data-sec="sec-learn"><span class="ticon">🗺️</span>学习</button>
+  <button class="tab" data-sec="sec-sim"><span class="ticon">🧪</span>模拟</button>
   <button class="tab" data-sec="sec-ascend"><span class="ticon">🚀</span>昇腾</button>
   <button class="tab" data-sec="sec-changes"><span class="ticon">📡</span>演进</button>
   <button class="tab" data-sec="sec-quiz"><span class="ticon">🏆</span>测验</button>
@@ -1113,40 +1122,49 @@ function simApplyCfg(){ simStop(); renderSim(); toast("参数已应用，模拟�
 
 /* ================= 目录 ================= */
 function renderTOC(){
-  let html = '<div class="tocpanel"><div class="toc-h" id="tocToggle">📖 目录（点击跳转）<span class="tw" id="tocArrow">▾</span></div><div class="toc-b" id="tocBody">';
-  html += '<div class="toc-sec"><div class="toc-t">🗺️ 学习路线</div>';
+  let html = '<div class="tocpage">';
+  // 学习路线（5 阶段 46 卡）
+  html += '<div class="toc-sec"><div class="toc-t">🗺️ 学习路线 · 5 阶段</div>';
   STAGES.forEach((st,si)=>{
-    html += '<div class="toc-stage" data-jump="stage-'+si+'">'+st.icon+' '+esc(st.name)+'</div>';
-    CARDS.filter(c=>c.stage===si).forEach(c=>{
+    const cards = CARDS.filter(c=>c.stage===si);
+    const dn = cards.filter(c=>S.learned[c.id]).length;
+    html += '<div class="toc-stage" data-jump="stage-'+si+'">'+st.icon+' '+esc(st.name)+' <span class="toc-mini">'+dn+'/'+cards.length+'</span></div>';
+    cards.forEach(c=>{
       html += '<div class="toc-card'+(S.learned[c.id]?" ok":"")+'" data-jump="card-'+c.id+'">'+esc(c.title)+'</div>';
     });
   });
   html += '</div>';
-  html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-sim">🧪 推理动态模拟器</div></div>';
-  html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-ascend">🚀 昇腾 Ascend 专区</div></div>';
-  html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-changes">📡 代码演进 2026</div></div>';
-  html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-quiz">🏆 知识测验</div></div>';
-  html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-cheats">📋 速查手册</div></div>';
-  html += '</div></div>';
+  // 模拟器
+  html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-sim">🧪 推理动态模拟器（9 模型 · 可暂停单步）</div></div>';
+  // 昇腾
+  html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-ascend">🚀 昇腾 Ascend 专区</div>';
+  html += '<div class="toc-card" data-jump="asc-1">昇腾上怎么跑 vLLM</div>';
+  html += '<div class="toc-card" data-jump="asc-2">与 GPU 的关键技术差异</div>';
+  html += '<div class="toc-card" data-jump="asc-3">特性支持与生态现状</div></div>';
+  // 代码演进
+  html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-changes">📡 代码演进 · 2026 实测</div>';
+  html += '<div class="toc-card" data-jump="chg-overview">数据总览与统计口径</div>';
+  CHG_DATA.changes.forEach(m=>{
+    html += '<div class="toc-card" data-jump="chg-'+m.id+'">'+m.icon+' '+esc(m.name)+' <span class="toc-mini">'+m.pr+' PR</span></div>';
+  });
+  html += '</div>';
+  // 测验 / 速查
+  html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-quiz">🏆 知识测验（40 题）</div></div>';
+  html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-cheats">📋 速查手册（7 节）</div></div>';
+  html += '</div>';
   document.getElementById("tocBox").innerHTML = html;
-  const t = document.getElementById("tocToggle");
-  if(t) t.onclick = ()=>{
-    const b = document.getElementById("tocBody");
-    const closed = b.classList.toggle("closed");
-    document.getElementById("tocArrow").textContent = closed ? "▸" : "▾";
-  };
 }
 
 /* ================= 昇腾 Ascend 专区 ================= */
 function renderAscend(){
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="100%" style="background:#ffffff"><defs><marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 z" fill="#475569"/></marker></defs><text x="170" y="26" font-size="13" fill="#1d4ed8" text-anchor="middle" font-family="sans-serif" font-weight="bold">GPU 路线（NVIDIA）</text><text x="470" y="26" font-size="13" fill="#b45309" text-anchor="middle" font-family="sans-serif" font-weight="bold">昇腾路线（Huawei）</text><rect x="40" y="38" width="260" height="46" rx="8" fill="#4f46e5"/><text x="170" y="66" font-size="12" fill="#ffffff" text-anchor="middle" font-family="sans-serif">vLLM 主仓（同一份代码）</text><rect x="340" y="38" width="260" height="46" rx="8" fill="#4f46e5"/><text x="470" y="66" font-size="12" fill="#ffffff" text-anchor="middle" font-family="sans-serif">vLLM 主仓（同一份代码）</text><rect x="40" y="92" width="260" height="40" rx="8" fill="#0891b2"/><text x="170" y="117" font-size="11.5" fill="#ffffff" text-anchor="middle" font-family="sans-serif">内置 CUDA 后端</text><rect x="340" y="92" width="260" height="40" rx="8" fill="#d97706"/><text x="470" y="117" font-size="11.5" fill="#ffffff" text-anchor="middle" font-family="sans-serif">vllm-ascend 插件（平台接口，不 fork）</text><rect x="40" y="140" width="260" height="40" rx="8" fill="#64748b"/><text x="170" y="165" font-size="11.5" fill="#ffffff" text-anchor="middle" font-family="sans-serif">PyTorch CUDA / 算子库</text><rect x="340" y="140" width="260" height="40" rx="8" fill="#64748b"/><text x="470" y="165" font-size="11.5" fill="#ffffff" text-anchor="middle" font-family="sans-serif">torch_npu / CANN 算子库</text><rect x="40" y="188" width="260" height="40" rx="8" fill="#334155"/><text x="170" y="213" font-size="11.5" fill="#ffffff" text-anchor="middle" font-family="sans-serif">NCCL 集合通信 · CUDA Graph</text><rect x="340" y="188" width="260" height="40" rx="8" fill="#334155"/><text x="470" y="213" font-size="11.5" fill="#ffffff" text-anchor="middle" font-family="sans-serif">HCCL 集合通信 · ACL Graph</text><rect x="40" y="236" width="260" height="40" rx="8" fill="#059669"/><text x="170" y="261" font-size="11.5" fill="#ffffff" text-anchor="middle" font-family="sans-serif">H100 / H800 / A100</text><rect x="340" y="236" width="260" height="40" rx="8" fill="#059669"/><text x="470" y="261" font-size="11.5" fill="#ffffff" text-anchor="middle" font-family="sans-serif">昇腾 910B / 910C / 310P</text><rect x="20" y="288" width="600" height="26" rx="8" fill="#eff6ff"/><text x="320" y="306" font-size="11" fill="#1d4ed8" text-anchor="middle" font-family="sans-serif">上层完全一致：调度器 / 块管理 / OpenAI API —— 差异全部收敛在插件层</text></svg>';
   document.getElementById("ascendBox").innerHTML =
-    '<div class="icard"><div class="icard-h"><h3>昇腾上怎么跑 vLLM</h3><span class="badge lv1">实战</span></div>'
+    '<div class="icard" id="asc-1"><div class="icard-h"><h3>昇腾上怎么跑 vLLM</h3><span class="badge lv1">实战</span></div>'
     + '<div class="icard-b"><div class="fig">'+svg+'</div>'
     + '<p>vLLM Ascend 是 <code>vllm-project/vllm-ascend</code> 官方插件：主仓代码一行不改，通过**平台插件接口**接入昇腾 NPU。安装 = vLLM + torch_npu + vllm-ascend 三件套。</p>'
     + '<pre class="code"><button class="copybtn">复制</button><code># 方式一：官方 Docker（推荐，CANN/torch_npu 已配齐）\n docker pull quay.io/ascend/vllm-ascend:latest\n\n# 方式二：pip\n pip install vllm vllm-ascend torch_npu\n\n# 启动命令与 GPU 完全一致\n vllm serve deepseek-ai/DeepSeek-V4.1-Flash --port 8000\n\n# 指定 NPU 卡\n export ASCEND_RT_VISIBLE_DEVICES=0,1,2,3</code></pre>'
     + '<div class="keybox"><div class="kt">💡 划重点</div><ul><li>调度器、块管理、OpenAI API 与 GPU 版**完全相同**——差异全部收敛在插件层</li><li>硬件型号决定特性：910C 对 DeepSeek MLA 做了专项优化</li></ul></div></div></div>'
-    + '<div class="icard"><div class="icard-h"><h3>与 GPU 的关键技术差异</h3><span class="badge lv2">原理</span></div>'
+    + '<div class="icard" id="asc-2"><div class="icard-h"><h3>与 GPU 的关键技术差异</h3><span class="badge lv2">原理</span></div>'
     + '<div class="icard-b"><div class="tblwrap"><table><tr><th>维度</th><th>GPU（NVIDIA）</th><th>昇腾 NPU</th></tr>'
     + '<tr><td>算子/框架</td><td>PyTorch CUDA 内核</td><td>torch_npu + CANN 算子库</td></tr>'
     + '<tr><td>集合通信</td><td>NCCL（TP/PP）</td><td>HCCL（TP/PP，接口对齐）</td></tr>'
@@ -1157,7 +1175,7 @@ function renderAscend(){
     + '<tr><td>安装</td><td>pip install vllm</td><td>vllm + torch_npu + vllm-ascend 三件套</td></tr>'
     + '<tr><td>多机通信</td><td>NCCL + Ray</td><td>HCCL + Ray</td></tr></table></div>'
     + '<div class="keybox"><div class="kt">💡 划重点</div><ul><li>FP8 在 NPU 上**不可用**：量化走 W8A8 INT8 路径——选模型时注意 checkpoint 精度</li><li>版本对齐三件套：vLLM ↔ vllm-ascend ↔ CANN，错配是第一大坑</li></ul></div></div></div>'
-    + '<div class="icard"><div class="icard-h"><h3>特性支持与生态现状</h3><span class="badge lv0">入门</span></div>'
+    + '<div class="icard" id="asc-3"><div class="icard-h"><h3>特性支持与生态现状</h3><span class="badge lv0">入门</span></div>'
     + '<div class="icard-b"><p>昇腾侧特性按 **P0/P1 阶段**发布（P0=基础推理可用，P1=性能优化特性），以官方 <code>support matrix</code> 为准。已支持（随版本演进）：chat/completions、offline 推理、TP、DeepSeek MLA（910C 专项优化）、chunked prefill、prefix caching、MTP 推测解码等。</p>'
     + '<div class="tblwrap"><table><tr><th>生态速览（快照 2026-12-06）</th><th>数字</th></tr>'
     + '<tr><td>open issues（净增约 200/月）</td><td>2091</td></tr>'
@@ -1190,7 +1208,7 @@ function renderChanges(){
     + '<text x="26" y="18" font-size="12.5" fill="#1e293b" font-family="sans-serif" font-weight="bold">月度已合并 PR 趋势（1月 846 → 11月 2252，加速 +166%）</text>'
     + bars + '</svg>';
 
-  let html = '<div class="icard"><div class="icard-h"><h3>数据总览与统计口径</h3><span class="badge lv1">实测</span></div>'
+  let html = '<div class="icard" id="chg-overview"><div class="icard-h"><h3>数据总览与统计口径</h3><span class="badge lv1">实测</span></div>'
     + '<div class="icard-b"><div class="fig">'+trendSvg+'</div>'
     + '<p>统计口径：GitHub Search API，<code>repo:vllm-project/vllm type:pr is:merged merged:≥2026-01-01</code>，共 <b>'+D.total.toLocaleString()+'</b> 个已合并 PR（截至 2026-12-09）。模块分类按 PR 标题前缀（存在少量交叉计数）；目录 commit 数来自 commits API 的 path 过滤。</p>'
     + '<div class="keybox"><div class="kt">📈 三个总体判断</div><ul>'
@@ -1264,7 +1282,7 @@ function scrollSpy(){
   requestAnimationFrame(()=>{
     _spyPending = false;
     let active = "sec-learn";
-    for(const id of ["sec-learn","sec-sim","sec-ascend","sec-changes","sec-quiz","sec-cheats"]){
+    for(const id of ["sec-toc","sec-learn","sec-sim","sec-ascend","sec-changes","sec-quiz","sec-cheats"]){
       const el = _secNodes[id] || (_secNodes[id] = document.getElementById(id));
       if(el && el.getBoundingClientRect().top <= 120) active = id;
     }
@@ -1318,8 +1336,15 @@ document.body.addEventListener("click", e=>{
   const jumper = e.target.closest("[data-jump]");
   if(jumper){
     const j = jumper.dataset.jump;
-    if(j === "top") window.scrollTo({top:0, behavior:"smooth"});
-    else { const el = document.getElementById(j); if(el) el.scrollIntoView({behavior:"smooth", block:"start"}); }
+    if(j === "top"){ window.scrollTo({top:0, behavior:"smooth"}); return; }
+    if(j.startsWith("card-") && collapsed[j.slice(5)]){
+      collapsed[j.slice(5)] = false;   // 跳转前自动展开折叠卡片
+      renderLearn();
+    }
+    const el = document.getElementById(j);
+    if(!el) return;
+    const go = () => { const y = el.getBoundingClientRect().top + window.scrollY - 104; window.scrollTo({top:y, behavior:"smooth"}); };
+    go(); setTimeout(go, 350); setTimeout(go, 800);   // content-visibility 渲染后二次校准
     return;
   }
   const lc = e.target.closest("[data-toggle]");
@@ -1357,6 +1382,7 @@ try{
 applyTheme();
 renderAll();
 updateProgress();
+scrollSpy();
 // 自动内容更新：无 URL 时写入默认源；启动后静默检查一次，有新版本自动应用
 try{
   if(!localStorage.getItem("vllm-tutor-remote-url")) localStorage.setItem("vllm-tutor-remote-url", DEFAULT_CONTENT_URL);
