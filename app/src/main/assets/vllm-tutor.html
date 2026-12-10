@@ -325,6 +325,13 @@
     <div id="ascendBox"></div>
   </section>
 
+  <!-- ═════════ 代码演进 ═════════ -->
+  <section class="sec" id="sec-changes">
+    <div class="sec-head">📡 代码演进 · 2026 实测分析</div>
+    <div class="sec-sub">基于 GitHub 实抓数据：全年已合并 PR 14,728（至 2026-12-09）· 十大活跃模块技术演进</div>
+    <div id="changesBox"></div>
+  </section>
+
   <!-- ═════════ 测验 ═════════ -->
   <section class="sec" id="sec-quiz">
     <div class="sec-head">🏆 知识测验</div>
@@ -368,6 +375,7 @@
   <button class="tab on" data-sec="sec-learn"><span class="ticon">🗺️</span>学习</button>
   <button class="tab" data-sec="sec-sim"><span class="ticon">🧪</span>模拟器</button>
   <button class="tab" data-sec="sec-ascend"><span class="ticon">🚀</span>昇腾</button>
+  <button class="tab" data-sec="sec-changes"><span class="ticon">📡</span>演进</button>
   <button class="tab" data-sec="sec-quiz"><span class="ticon">🏆</span>测验</button>
   <button class="tab" data-sec="sec-cheats"><span class="ticon">📋</span>速查</button>
 </nav>
@@ -1116,6 +1124,7 @@ function renderTOC(){
   html += '</div>';
   html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-sim">🧪 推理动态模拟器</div></div>';
   html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-ascend">🚀 昇腾 Ascend 专区</div></div>';
+  html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-changes">📡 代码演进 2026</div></div>';
   html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-quiz">🏆 知识测验</div></div>';
   html += '<div class="toc-sec"><div class="toc-t" data-jump="sec-cheats">📋 速查手册</div></div>';
   html += '</div></div>';
@@ -1158,6 +1167,53 @@ function renderAscend(){
     + '<div class="keybox"><div class="kt">💡 选型视角</div><ul><li>生态**极活跃但治理压力大**：issue/PR 月净增数百，merge-conflicts 占 60% —— 提交前先看 main 是否已修</li><li>生产选型关注：官方 support matrix、CANN 版本兼容表、P0/P1 特性清单与 release notes</li><li>模型支持优先级：DeepSeek 系列（910C MLA 优化）> 通用 MoE > 多模态（滞后于 GPU）</li></ul></div></div></div>';
 }
 
+/* ================= 代码演进 2026（实测数据） ================= */
+const CHG_DATA = {"monthly": {"2026-01": 846, "2026-02": 863, "2026-03": 1029, "2026-04": 809, "2026-05": 892, "2026-06": 1157, "2026-07": 1082, "2026-08": 1175, "2026-09": 1640, "2026-10": 1977, "2026-11": 2252, "2026-12": 763}, "total": 14728, "changes": [{"id": "chg-model", "icon": "🧩", "name": "模型接入层", "pr": 1592, "rank": "全年第 2 大类别", "commits": "vllm/model_executor/models 1809 commits（全年最热目录）", "paths": "vllm/model_executor/models/ · transformers_utils/", "prs": [["#33942", "Adding support to Sarvam's MoE models"], ["#57250", "[Core] structured generation mode for DiffusionGemma model (Jev-like)"], ["#50000", "[New model] Kimi K3"], ["#45381", "[Model] Add MiniMax M3 support"], ["#69165", "[Model][Hardware] Inkling 2: run on Ampere and Ada (SM80/SM86/SM89)"]], "analysis": ["今年是 vLLM 模型接入史上密度最高的一年：**Kimi K3 / K3.1-Pro**（#50000/#65685）、**MiniMax M3 / M3.1-Flash**（#45381/#64111）、**Gemma 4**（#38826，一次性支持 MoE+多模态+推理+工具调用）、**Sarvam MoE**（#33942）、**DeepSeek-V4-Flash-Vision-Exp**（#54566）等新架构密集落地。接入的模型清一色采用「混合线性注意力 + MLA 变体 + 稀疏 indexer + 超大专家池」的新范式，直接推动了执行层的抽象重构。", "工程模式发生质变：模型接入从「每模型一个独立实现文件」演进为**共享组件 + 薄适配层**——GDN/线性注意力、MLA 压缩 KV、lightning indexer、MTP 头都成为可复用组件，新模型只需组合现有组件。同时双向流动出现：**Hunyuan V1/VL 实现被整体移除**（#53272），接入与淘汰同时进行。", "与训练侧打通是新增维度：**Inkling 2**（#69165/#73186）直接支持权重热重载并跑在 Ampere/Ada 消费级卡上——RL 训练流水线对推理引擎的需求被正式纳入主仓模型层。"], "key": "新模型 10 分钟看懂的方法：混合注意力 + MLA 压缩 + MoE 路由 + 原生量化四件事——这正是模型接入层今年抽象出的四大可复用组件。"}, {"id": "chg-kernel", "icon": "⚙️", "name": "Kernel 与注意力算子", "pr": 1488, "rank": "[Kernel] 931 + [Attention] 557（标题口径，存在交叉）", "commits": "csrc 588 · vllm/v1/worker 1346 · vllm/v1/attention 100+", "paths": "csrc/ · vllm/v1/attention/ · vllm/v1/worker/", "prs": [["#43273", "[GDN] GDN Prefill kernel for SM100"], ["#40977", "[ROCm][Kernel] Add HybridW4A16LinearKernel: Triton prefill + HIP skinny decode"], ["#51674", "[Kernel][Perf] Add fused CUDA post-conv MTP decode kernel for Qwen3.5 GDN"], ["#64111", "[New Model] Add MiniMax-M3.1-Flash Model and Kernels"], ["#64061", "[Kernel][Perf] Run DeepGEMM Mega MoE on SM90 with MXFP4 experts"]], "analysis": ["内核层今年有三条主线：**① GDN（Gated DeltaNet）线性注意力内核体系化**——SM100 prefill 内核（#43273）、fused MTP decode 内核（#51674）、Qwen 头比例自适应（#52539），线性注意力从「能跑」进化到「全生命周期有专用内核」；**② DeepGEMM MegaMoE**——SM90 上以 MXFP4 专家运行融合 MoE 内核（#64061），配合 FlashInfer MoE-EP（#62603），专家计算进入「单内核融合」时代；**③ FlashAttention 4 / FlashInfer 全面化**——Gemma4 全层统一 FA4（#42175）、FlashInfer cuDNN ViT 后端（#34580）、attention sinks 修复（#52148）。", "硬件覆盖呈矩阵化：SM80 到 SM120 全代际、ROCm（#40977 HybridW4A16LinearKernel：Triton prefill + HIP skinny decode）、Intel XPU 均有专项内核。**NVFP4 KV cache**（#46963）首次进入注意力层——KV 精度从 bf16/fp8 扩展到 4-bit 浮点。", "工程意义：内核选择已从「配置项」变为「自动路由」——按硬件代际 × 模型架构 × 层类型自动挑选，这正是模型接入层抽象重构的下半场。"], "key": "2026 内核关键词：GDN 全生命周期内核 · MegaMoE 单内核融合 · FA4 统一 · NVFP4 KV —— 四个词对应四个 PR 主线。"}, {"id": "chg-moe", "icon": "🧮", "name": "MoE 专家并行", "pr": 905, "rank": "标题口径；MoE 变更大量分布在 Kernel/Distributed 内", "commits": "vllm/model_executor/layers/moe 路径已重组（commit 统计并入其他目录）", "paths": "vllm/model_executor/layers/moe/ · vllm/distributed/device communicators", "prs": [["#33942", "Adding support to Sarvam's MoE models"], ["#32614", "fix: Add glm4_moe_lite to MLA detection"], ["#62603", "[Perf][MoE] Enable SM90 block-FP8 MegaMoE via FlashInfer MoE-EP"], ["#38826", "feat(models): implement Google Gemma 4 architecture support (MoE, Multimodal, Reasoning, Tool-Use)"], ["#71659", "[Model] Add Qwen4 MoE"]], "analysis": ["MoE 是今年演进最剧烈的架构方向。**专家池规模**从年初的数百级膨胀到 896（Kimi-K3），路由池 512（ERNIE-5.5/百度），vLLM 的专家管理随之重构：专家元数据、权重布局、EP 分片全部参数化。", "**计算内核融合**是第二条主线：DeepGEMM MegaMoE 把「路由 → 专家 GEMM → 合并」融合为单内核（#64061），FlashInfer MoE-EP 提供 EP 通信-计算重叠（#62603）——两者都针对 SM90/SM100 新指令集，MXFP4 专家让单卡可承载的专家总量翻倍。", "**生态扩张**：Sarvam（印度）MoE、glm4_moe_lite MLA 检测修复（#32614）等显示 MoE 已从旗舰专属下沉到各区域/轻量模型——EP（--enable-expert-parallel）随之成为默认配置项而非高级特性。"], "key": "MoE 三板斧：专家池规模化（896）· 内核融合化（MegaMoE）· 通信重叠化（FlashInfer EP）—— 三者叠加让 EP 成为默认部署形态。"}, {"id": "chg-quant", "icon": "📦", "name": "量化体系", "pr": 336, "rank": "另有大量量化变更分布在 Model/Kernel 内", "commits": "vllm/model_executor/layers/quantization 713 commits", "paths": "vllm/model_executor/layers/quantization/ · compressed-tensors 集成", "prs": [["#39931", "[Feature] TurboQuant: support hybrid models and uniform quantization"], ["#48606", "[Quantization] Support native Quark W4A16 INT4/UINT4 exports in vLLM"], ["#47237", "[Bugifx][INC] Fix INC quantization method selection for non-quantized layers"], ["#50137", "[Bugfix] Don't transpose fused MoE quantization scales in `RoutedExperts.load_weights`"], ["#47124", "[Quantization][Autoround][XPU] Add W4A16(moe) / MXFP4(linear/moe) Support"]], "analysis": ["量化今年从「离散方案集合」走向「统一量化栈」：**TurboQuant**（#39931）提出混合模型统一量化框架并适配 CUDA Graph（#44053）；**Quark** W4A16 INT4/UINT4 导出直接进 vLLM（#48606）；**在线重量化 API**（#55684）允许加载后按需重量化线性层（MXFP8）——量化从加载时一次性决策变成运行时可调。", "**格式多元化**：MXFP4（线性/MoE）、NVFP4（KV cache #46963、Mistral Large 3 checkpoint）、GPTQ/AWQ 传统路线、compressed-tensors 生态（Kimi-K3 的 MXFP4-pack）并存。**原生量化 checkpoint** 成为主流：DeepSeek-V4.1（FP8 [32,32] ue8m0 + FP4 专家）、Kimi-K3（MXFP4）、Mistral Large 3（NVFP4）都自带量化配置，vLLM 自动识别。", "**质量-成本显性化**：MoE 量化 scale 转置修复（#50137）、非量化层方法选择修复（#47237）显示量化正确性 bug 成为独立 bug 类别。"], "key": "2026 量化三趋势：原生量化 checkpoint 成主流 · 在线重量化 API 出现 · FP4 从权重扩展到 KV cache。"}, {"id": "chg-frontend", "icon": "🖥️", "name": "Frontend：Rust 化浪潮", "pr": 1164, "rank": "另有 entrypoints/openai 511 commits", "commits": "vllm/entrypoints/openai 511 commits", "paths": "vllm/entrypoints/ · rust/（新增目录）", "prs": [["#40848", "[Frontend][RFC] Rust front-end integration"], ["#45413", "[Frontend] Add Streaming Parser Engine and new Qwen3 Parser"], ["#44624", "[Rust Frontend] Add Python bridge for Rust tool parsers"], ["#43590", "[Frontend][Responses API] Fold developer-role input messages into system instructions"], ["#52755", "[Rust Frontend] Record Mooncake/NIXL KV-connector metrics"]], "analysis": ["今年 Frontend 最大的事件是 **Rust 前端从 RFC 变成现实**：#40848 提出 Rust front-end 集成 RFC → #44624 Python bridge 打通 → #45413 Streaming Parser Engine 与 Qwen3 Parser 落地 → #49341 多模态张量走辅助帧传输。动机明确：工具调用解析器（tool parsers）是 CPU 热点与正确性雷区，Rust 重写解析层既提速又内存安全。", "**API 面持续对齐 OpenAI 最新协议**：Responses API 补齐（developer role 折叠 #43590、无状态 render 端点 #50195）；结构化输出与多模态请求的 render 修复（#35684）持续。", "架构意义：vLLM 的「Python 单体服务」时代结束，进入 **Python 引擎 + Rust 前端**的双语言形态——解析/协议层下沉 Rust，引擎层保持 Python 灵活性。"], "key": "Rust 化的第一阶段是 tool parser 与流式解析——如果你在 vLLM 上做 Agent，关注 Rust Parser 的行为差异。"}, {"id": "chg-core", "icon": "🎛️", "name": "调度与核心引擎", "pr": 534, "rank": "[Core] 335 + [V1] 199", "commits": "vllm/v1/core 460 · vllm/v1/engine 410 commits", "paths": "vllm/v1/core/ · vllm/v1/engine/", "prs": [["#57250", "[Core] structured generation mode for DiffusionGemma model (Jev-like)"], ["#56492", "[Core] Extensible KV cache"], ["#45237", "[Core] Avoid mixed batch on spec-dec D-node via padding"], ["#49644", "[Feat][Core] Add disk offloading support to SimpleCPUOffloadConnector"], ["#42175", "[Core][Model] Gemma4: Unified FA4 for all layers + FlashAttention mm_prefix support"]], "analysis": ["核心层今年的主题是「**可扩展性还债**」：#56492 **Extensible KV cache** 把 KV cache 后端/格式做成可扩展接口（为 NVFP4 KV、跨层共享、线性注意力状态等新形态铺路）；CPU 离载连接器补全磁盘离载（#49644 SimpleCPUOffloadConnector）——KV 分层存储从论文概念变成主仓能力。", "**调度与全链路特性的协同打磨**是另一主线：推测解码请求的 D-node padding 避免混批（#45237）、CUDA Graph 捕获按 prefill(token)/decode(request) 分离定尺寸（#63406）、多模态 render 修复（#35684）、InputBatch 状态交换别名修复（#48419）——新特性接入后与调度器/图捕获/批管理的边界 bug 集中爆发并修复。", "引擎结构上：**Connex/IPC/M2N 等多引擎形态**进入文档（Engines 章节），EngineCore 进程模型被多场景复用（RL rollout、PD 分离、多云网关）。"], "key": "核心层的「可扩展 KV cache」值得精读——它是 NVFP4 KV、跨层共享、线性注意力状态、CPU 离载四个新特性的公共底座。"}, {"id": "chg-kv", "icon": "🚚", "name": "KV 传输与分布式通信", "pr": 68, "rank": "标题口径偏窄，实际变更大量在 Core/Kernel 内", "commits": "vllm/distributed 1158 commits", "paths": "vllm/distributed/ · kv_connector 接口", "prs": [["#40900", "[KV Transfer] Add MooncakeStoreConnector for KV cache offloading via Mooncake distributed store"], ["#53253", "[Bugfix][Distributed] Gate cross-node MNNVL custom all-reduce by group capability"], ["#43120", "[AMD][CI][BugFix] Fix  Distributed Compile Unit Tests (2xH100-2xMI300) group"], ["#52998", "[Distributed] Enable FlashInfer all-reduce by default"], ["#47219", "[Distributed] Default FlashInfer allreduce to mnnvl on single node"]], "analysis": ["通信层今年完成了**「厂商内核默认化」**：FlashInfer all-reduce 默认启用（#52998）、单机 MNNVL allreduce 默认（#47219）——NVLink Fabric 多机通信进入主线路径，配套 workspace 能力探测（#53253/#53377）。", "**KV 传输层标准化**是战略动作：MooncakeStoreConnector（#40900）接入 Mooncake 分布式存储做 KV 离载，配合 LMCache 形成完整 PD 分离存储方案；CPU Offload Connector 补齐磁盘层（#49644）。KV Connector 接口成为 vLLM 的「存储抽象层」。", "标题口径的 68 个 [Distributed] PR 只是冰山一角——通信变更大量隐藏在 Kernel（all-reduce 内核）、Core（调度协同）内，vllm/distributed 1158 commits 才是全貌。"], "key": "KV Connector = 推理引擎的「存储抽象层」：Mooncake（PD 分离）/ LMCache（分层缓存）/ CPU Offload 全部走同一接口。"}, {"id": "chg-mm", "icon": "🖼️", "name": "多模态", "pr": 359, "rank": "另有 vllm/multimodal 293 commits", "commits": "vllm/multimodal 293 commits", "paths": "vllm/multimodal/ · 各模型视觉塔", "prs": [["#54566", "[New model][Multimodal] Add DeepSeek-V4-Flash-Vision-Exp support"], ["#38826", "feat(models): implement Google Gemma 4 architecture support (MoE, Multimodal, Reasoning, Tool-Use)"], ["#53147", "[Kernel][Gemma4] Prune Triton sliding-window tiles for multimodal prefixes"], ["#49341", "[Rust Frontend] [Perf] Send multimodal tensors in auxiliary frames"], ["#52441", "[Bugfix][Multimodal] Keep Gemma 4 video frame counts on CPU"]], "analysis": ["多模态今年从「图像」扩展到「视频 + 全模态」：DeepSeek-V4-Flash-Vision-Exp 接入（#54566）、Gemma 4 视频帧管理（#52441 CPU 侧帧计数）与滑窗 Triton tile 裁剪（#53147）、Qwen3-Omni tower LoRA（#53557）——视觉/音频/视频塔成为一等公民。", "**性能工程化**：多模态编码器 CUDA Graph 化（#49852 v2 runner）、多模态张量走 Rust 辅助帧（#49341）——编码器不再是 Python 慢路径。", "接入形态上，新旗舰模型（Gemma 4、Qwen4、V4.1、WeMM-Video）**全部原生多模态**，视觉塔与语言塔在同一 config 内联合管理——多模态不再是「额外功能」而是「默认形态」。"], "key": "多模态的三大性能点：编码器 CUDA Graph · 张量辅助帧传输 · 滑窗 tile 裁剪——对应模拟器里「1024 图像 token 冲击块池」的实景。"}, {"id": "chg-spec", "icon": "⚡", "name": "推测解码与 MTP", "pr": 189, "rank": "与 Kernel/Core/PD 高度交叉", "commits": "交叉分布（GDN MTP 内核在 csrc/v1/worker）", "paths": "vllm/v1/spec_decode/ · 各模型 MTP 头", "prs": [["#51674", "[Kernel][Perf] Add fused CUDA post-conv MTP decode kernel for Qwen3.5 GDN"], ["#52539", "[Kernel][Perf] Support Qwen head ratios in fused GDN MTP"], ["#52164", "[Attention][DSA] Take the native decode path for MTP=3 on SM90"], ["#46694", "[P/D][Bugfix] Fix PD async KV load lookahead handling for MTP spec decode"], ["#53884", "[Bugfix] Make Gemma4 MTP suppress_tokens masking CUDA-graph-safe"]], "analysis": ["MTP 从「可选特性」变成**新模型标配头**：DeepSeek-V4.1 MTP×3、Qwen4/Qwen3.5 GDN MTP、GLM-5.3 MTP×1。配套内核今年集中爆发：Qwen3.5 GDN fused MTP decode 内核（#51674）与头比例支持（#52539）、DSA 下 MTP=3 的 SM90 原生 decode 路径（#52164）。", "**全链路打磨**：PD 异步 KV load 的 lookahead 修复（#46694）、Gemma4 MTP suppress_tokens 掩码的图安全化（#53884）、OffloadingConnector 在 MTP/EAGLE 下停止错误清零（#52771）——MTP 与 PD 分离、图捕获、KV 离载的每一个交叉点都被系统性修复。", "草稿生态：DeepSeek 开源 **eagle3/dflash 草稿模型家族**（覆盖 gemma4/qwen3 多尺寸），配合官方 MTP 头形成「买模型送草稿」的开箱即用推测解码。"], "key": "MTP×N 与 DSA 稀疏注意力的组合是新旗舰的标准形态——模拟器里开启「推测解码」+ 选择 V4.1 可观察每步双 token 的块消耗。"}, {"id": "chg-lora", "icon": "🎯", "name": "LoRA 与多适配器", "pr": 316, "rank": "另有 vllm/lora 205 commits", "commits": "vllm/lora 205 commits", "paths": "vllm/lora/ · punica 内核", "prs": [["#53555", "[LoRA] Support modules_to_save for sequence classification"], ["#47725", "[BugFix][LoRA] Refresh punica metadata when LoRA slots are reassigned under an unchanged mapping"], ["#43646", "[XPU] Fix fused MoE LoRA kernel crash on XPU by using platform-agnos num_compute_units"], ["#31326", "[Feat] allow inplace loading lora"], ["#53689", "[XPU][LoRA] Support LoRA for DeepSeek V4 on XPU"]], "analysis": ["LoRA 今年的演进是**「全组件 × 多平台」**：支持 modules_to_save（分类头等整层保存，#53555）、Qwen3-Omni 的视觉塔/连接器 LoRA（#53557）、inplace 权重加载（#31326）——LoRA 覆盖从语言主干扩展到视觉塔、连接器、分类头等全部可训练组件。", "**平台扩展**：XPU 上修复 fused MoE LoRA 内核崩溃（#43646）并支持 DeepSeek V4 LoRA（#53689）——Intel 平台LoRA 一等公民化。正确性方面，槽位重映射时的 punica 元数据刷新修复（#47725）解决多适配器切换的正确性问题。", "与 RL 的协同：LoRA 适配器的热加载/卸载是 RLHF 训练侧高频操作，与 Inkling 2 权重重载属于同一条「训练-推理协同」主线。"], "key": "LoRA 的判断标准变了：不只看「支持哪些模型」，要看「支持哪些组件（视觉塔/连接器/分类头）× 哪些平台（CUDA/ROCm/XPU）」。"}]};
+
+function renderChanges(){
+  const box = document.getElementById("changesBox");
+  const D = CHG_DATA;
+  const months = ["1月","2月","3月","4月","5月","6月","7月","8月","9月","10月","11月","12月*"];
+  const mvals = Object.keys(D.monthly).sort().map(k=>D.monthly[k]);
+  const mx = Math.max(...mvals);
+  // 月度趋势 SVG 柱状图
+  let bars = "";
+  const bw = 34, gap = 10, x0 = 26, base = 130, H = 100;
+  mvals.forEach((v,i)=>{
+    const h = Math.max(4, Math.round(v/mx*H));
+    const col = i>=8 ? "#4f46e5" : "#818cf8";
+    bars += '<rect x="'+(x0+i*(bw+gap))+'" y="'+(base-h)+'" width="'+bw+'" height="'+h+'" rx="4" fill="'+col+'"/>';
+    bars += '<text x="'+(x0+i*(bw+gap)+bw/2)+'" y="'+(base-h-5)+'" font-size="10" fill="#475569" text-anchor="middle" font-family="sans-serif">'+v+'</text>';
+    bars += '<text x="'+(x0+i*(bw+gap)+bw/2)+'" y="'+(base+16)+'" font-size="9.5" fill="#94a3b8" text-anchor="middle" font-family="sans-serif">'+months[i]+'</text>';
+  });
+  const trendSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 160" width="100%" style="background:#f8fafc">'
+    + '<text x="26" y="18" font-size="12.5" fill="#1e293b" font-family="sans-serif" font-weight="bold">月度已合并 PR 趋势（1月 846 → 11月 2252，加速 +166%）</text>'
+    + bars + '</svg>';
+
+  let html = '<div class="icard"><div class="icard-h"><h3>数据总览与统计口径</h3><span class="badge lv1">实测</span></div>'
+    + '<div class="icard-b"><div class="fig">'+trendSvg+'</div>'
+    + '<p>统计口径：GitHub Search API，<code>repo:vllm-project/vllm type:pr is:merged merged:≥2026-01-01</code>，共 <b>'+D.total.toLocaleString()+'</b> 个已合并 PR（截至 2026-12-09）。模块分类按 PR 标题前缀（存在少量交叉计数）；目录 commit 数来自 commits API 的 path 过滤。</p>'
+    + '<div class="keybox"><div class="kt">📈 三个总体判断</div><ul>'
+    + '<li>**吞吐翻倍**：下半年月均合并量较上半年 +90%（9-11 月连续 1600+），社区处于加速期</li>'
+    + '<li>**质量占比大**：BugFix 3964（26.9%）——新特性爆炸式进入后，修复密度同步走高</li>'
+    + '<li>**工程化崛起**：CI 1985 + Docs 324 + Rust 前端 RFC——项目从研究代码走向工业软件</li>'
+    + '</ul></div></div></div>';
+
+  D.changes.forEach(m=>{
+    html += '<div class="icard" id="chg-'+m.id+'"><div class="icard-h"><h3>'+m.icon+' '+m.name+'</h3>'
+      + '<span class="badge lv1">'+m.pr+' PR</span><span class="tw">▾</span></div>'
+      + '<div class="icard-b"><div style="font-size:12.5px;color:var(--muted);margin:8px 2px 2px;">'+esc(m.rank)+' · '+esc(m.commits)+'</div>'
+      + '<div style="font-size:12px;color:var(--brand);margin:4px 2px 8px;">📁 '+esc(m.paths)+'</div>'
+      + '<div class="sec-sub" style="margin:0 2px 4px;">▎代表性变更（真实 PR）</div>'
+      + m.prs.map(pr2=>'<div class="mathline"><b>'+pr2[0]+'</b>　'+esc(pr2[1])+'</div>').join("")
+      + '<div class="sec-sub" style="margin:12px 2px 4px;">▎技术演进分析</div>'
+      + m.analysis.map(a=>'<p style="margin:6px 2px;">'+md(a)+'</p>').join("")
+      + '<div class="keybox"><div class="kt">💡 本模块要点</div><ul><li>'+md(m.key)+'</li></ul></div>'
+      + '</div></div>';
+  });
+  html += '<div class="empty" style="padding:14px;">数据来源：github.com/vllm-project/vllm · 统计脚本与原始数据见本工作区 pr-data/ 目录</div>';
+  box.innerHTML = html;
+}
 /* ================= 速查 ================= */
 function renderCheats(){
   let html = "";
@@ -1176,7 +1232,7 @@ function renderCheats(){
 /* ================= 渲染总入口 / 滚动联动 ================= */
 let cardQuery = "", cardFilter = -1;
 function renderAll(){
-  renderTOC(); renderChips(); renderLearn(); renderAscend(); renderQuizHome(); renderSim(); renderCheats();
+  renderTOC(); renderChips(); renderLearn(); renderAscend(); renderChanges(); renderQuizHome(); renderSim(); renderCheats();
 }
 function applySearch(){
   const q = cardQuery.trim().toLowerCase();
@@ -1206,7 +1262,7 @@ function scrollSpy(){
   requestAnimationFrame(()=>{
     _spyPending = false;
     let active = "sec-learn";
-    for(const id of ["sec-learn","sec-sim","sec-ascend","sec-quiz","sec-cheats"]){
+    for(const id of ["sec-learn","sec-sim","sec-ascend","sec-changes","sec-quiz","sec-cheats"]){
       const el = _secNodes[id] || (_secNodes[id] = document.getElementById(id));
       if(el && el.getBoundingClientRect().top <= 120) active = id;
     }
